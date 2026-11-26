@@ -27,6 +27,17 @@ void UART_Send_IT(const char *message);
 /* UART diagnostics for STM32CubeIDE Live Expressions. */
 extern volatile uint32_t g_uart_tx_drop_count;
 extern volatile uint32_t g_uart_tx_truncate_count;
+extern volatile uint32_t g_uart_rx_byte_count;
+extern volatile uint32_t g_uart_rx_line_count;
+extern volatile uint32_t g_uart_rx_error_count;
+extern volatile uint32_t g_uart_rx_last_error;
+extern volatile uint32_t g_uart_rx_rearm_fail_count;
+extern volatile uint32_t g_uart_rx_recovery_count;
+extern volatile uint32_t g_uart_rx_overflow_count;
+extern volatile uint32_t g_uart_rx_ready;
+extern volatile uint32_t g_command_parse_count;
+extern volatile uint32_t g_ack_queued_count;
+extern volatile uint32_t g_ack_tx_count;
 
 #ifdef __cplusplus
 }

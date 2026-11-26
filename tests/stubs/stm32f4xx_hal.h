@@ -60,7 +60,11 @@ typedef struct {
   volatile uint32_t CR1, DIER, SMCR, PSC, ARR, CNT;
 } TIM_TypeDef;
 typedef struct {TIM_TypeDef *Instance;} TIM_HandleTypeDef;
-typedef struct {void *Instance;} UART_HandleTypeDef;
+typedef struct {void *Instance; uint32_t ErrorCode;} UART_HandleTypeDef;
+#define HAL_UART_ERROR_NONE 0U
+#define HAL_UART_ERROR_ORE 8U
+#define __HAL_UART_CLEAR_OREFLAG(h) ((void)(h))
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef*);
 #define USART2 ((void*)2)
 HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef*,uint8_t*,uint16_t);
 HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef*,uint8_t*,uint16_t);

@@ -23,6 +23,13 @@ extern int motorSpeed;
 #define TX_QUEUE_SIZE                  8U
 #define TX_MESSAGE_SIZE                384U
 
+/* Diagnostic branch: emit one independent status frame per second only
+ * while disarmed. TEL1/TEL2 and ACK layouts stay unchanged. */
+#ifndef UART_RX_DIAGNOSTICS
+#define UART_RX_DIAGNOSTICS            1
+#endif
+#define UART_DIAG_PERIOD_MS            1000U
+
 #ifndef TELEMETRY_PROTOCOL_VERSION
 #define TELEMETRY_PROTOCOL_VERSION     2U
 #endif
@@ -65,6 +72,34 @@ volatile uint32_t g_uart_tx_drop_count;
 volatile uint32_t g_uart_tx_truncate_count;
 volatile CommandGuard g_command_guard = {.servo = COMMAND_SERVO_CENTER};
 static volatile uint8_t rx_overflow;
+static volatile uint8_t rx_fault;
+volatile uint32_t g_uart_rx_byte_count;
+volatile uint32_t g_uart_rx_line_count;
+volatile uint32_t g_uart_rx_error_count;
+volatile uint32_t g_uart_rx_last_error;
+volatile uint32_t g_uart_rx_rearm_fail_count;
+volatile uint32_t g_uart_rx_recovery_count;
+volatile uint32_t g_uart_rx_overflow_count;
+volatile uint32_t g_uart_rx_ready;
+volatile uint32_t g_command_parse_count;
+volatile uint32_t g_ack_queued_count;
+volatile uint32_t g_ack_tx_count;
+
+/* Called from the initial task setup, RX completion ISR, or task recovery.
+ * Do not rearm on an erroneous byte: HAL may still be handling ORE. */
+static void UART_ArmRx(void)
+{
+    if (HAL_UART_Receive_IT(&huart2, &rx_byte, 1U) == HAL_OK)
+    {
+        g_uart_rx_ready = 1U;
+    }
+    else
+    {
+        g_uart_rx_ready = 0U;
+        g_uart_rx_rearm_fail_count++;
+        rx_fault = 1U;
+    }
+}
 
 static void RingBuffer_Put(RingBuffer_t *ring, uint8_t value)
 {
@@ -75,7 +110,10 @@ static void RingBuffer_Put(RingBuffer_t *ring, uint8_t value)
     {
         ring->buffer[ring->head] = value;
         ring->head = next;
-    } else { rx_overflow = 1U; }
+    } else {
+        if (!rx_overflow) g_uart_rx_overflow_count++;
+        rx_overflow = 1U;
+    }
 }
 
 static int RingBuffer_Get(RingBuffer_t *ring, uint8_t *value)
@@ -136,6 +174,7 @@ void UART_Send_IT(const char *message)
     tx_buffer[tx_head][message_length] = '\0';
     tx_length[tx_head] = (uint16_t)message_length;
     tx_head = next;
+    if (strncmp(message, "ACK,", 4U) == 0) g_ack_queued_count++;
 
     if (tx_busy == 0U)
     {
@@ -160,6 +199,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *uart)
         return;
     }
 
+    if (strncmp(tx_buffer[tx_tail], "ACK,", 4U) == 0) g_ack_tx_count++;
     tx_tail = (uint8_t)((tx_tail + 1U) % TX_QUEUE_SIZE);
 
     if (tx_tail != tx_head)
@@ -182,15 +222,36 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart)
 {
     if (uart->Instance == USART2)
     {
-        RingBuffer_Put(&rx_fifo, rx_byte);
-        (void)HAL_UART_Receive_IT(&huart2, &rx_byte, 1U);
+        g_uart_rx_byte_count++;
+        if (uart->ErrorCode != HAL_UART_ERROR_NONE) {
+            /* The HAL error callback follows; do not clear ErrorCode by
+             * rearming inside the RX callback. Discard this byte. */
+            g_uart_rx_ready = 0U;
+            rx_fault = 1U;
+            return;
+        }
+        if (!rx_fault && !rx_overflow) RingBuffer_Put(&rx_fifo, rx_byte);
+        UART_ArmRx();
     }
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart)
+{
+    if (uart->Instance != USART2) return;
+    g_uart_rx_error_count++;
+    g_uart_rx_last_error = uart->ErrorCode;
+    g_uart_rx_ready = 0U;
+    rx_fault = 1U;
+    /* Recovery is done in task context after HAL_UART_IRQHandler returns.
+     * Do not call FreeRTOS task APIs or abort TX from this interrupt. */
 }
 
 void Control_GetCommand(CommandGuard *output)
 {
     taskENTER_CRITICAL();
     *output = g_command_guard;
+    if ((rx_fault || rx_overflow) && output->armed)
+        CommandGuard_Stop(output, COMMAND_PARSE);
     CommandGuard_Tick(output, HAL_GetTick());
     g_command_guard = *output;
     if (!output->armed || output->speed <= 0.0f) motorSpeed = 0;
@@ -214,6 +275,11 @@ void Parse_Command(char *rx_buffer)
     char payload[96], reply[112];
     if (!rx_buffer || strncmp(rx_buffer, "CTL,", 4)) return;
     taskENTER_CRITICAL();
+    if (rx_fault || rx_overflow) {
+        taskEXIT_CRITICAL();
+        return;
+    }
+    g_command_parse_count++;
     snapshot = g_command_guard;
     result = CommandGuard_Process(&snapshot, rx_buffer, now, &seq);
     g_command_guard = snapshot;
@@ -228,6 +294,45 @@ void Parse_Command(char *rx_buffer)
     UART_Send_IT(reply);
 }
 
+
+#if UART_RX_DIAGNOSTICS
+static void Send_UartDiagnostics(uint32_t now)
+{
+    char payload[240], reply[256];
+    uint32_t values[13];
+    CommandGuard command;
+    taskENTER_CRITICAL();
+    command = g_command_guard;
+    values[0] = g_uart_rx_byte_count;
+    values[1] = g_uart_rx_line_count;
+    values[2] = g_uart_rx_error_count;
+    values[3] = g_uart_rx_last_error;
+    values[4] = g_uart_rx_rearm_fail_count;
+    values[5] = g_uart_rx_recovery_count;
+    values[6] = g_uart_rx_overflow_count;
+    values[7] = g_uart_rx_ready;
+    values[8] = g_command_parse_count;
+    values[9] = g_ack_queued_count;
+    values[10] = g_ack_tx_count;
+    values[11] = g_uart_tx_drop_count;
+    values[12] = command.stop_generation;
+    taskEXIT_CRITICAL();
+    if (command.armed) return;
+    snprintf(payload, sizeof(payload),
+             "UARTDIAG,1,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu",
+             (unsigned long)now,
+             (unsigned long)values[0], (unsigned long)values[1],
+             (unsigned long)values[2], (unsigned long)values[3],
+             (unsigned long)values[4], (unsigned long)values[5],
+             (unsigned long)values[6], (unsigned long)values[7],
+             (unsigned long)values[8], (unsigned long)values[9],
+             (unsigned long)values[10], (unsigned long)values[11],
+             (unsigned long)values[12]);
+    snprintf(reply, sizeof(reply), "%s,%04X\r\n", payload,
+             Command_CRC(payload, strlen(payload)));
+    UART_Send_IT(reply);
+}
+#endif
 
 static void Send_VehicleTelemetry(void)
 {
@@ -261,6 +366,9 @@ void Communication_Task(void const *argument)
     static char command_buffer[RX_BUFFER_SIZE];
     static uint16_t command_index;
     uint32_t last_telemetry_ms;
+#if UART_RX_DIAGNOSTICS
+    uint32_t last_diag_ms;
+#endif
     uint8_t value;
     uint8_t discard_line = 0U;
     CommandGuard initial;
@@ -268,31 +376,52 @@ void Communication_Task(void const *argument)
     (void)argument;
 
     CommandGuard_Init(&initial);
+    taskENTER_CRITICAL();
     g_command_guard = initial;
     rx_overflow = 0U;
+    rx_fault = 0U;
+    g_uart_rx_ready = 0U;
     rx_fifo.head = 0U;
     rx_fifo.tail = 0U;
     command_index = 0U;
     last_telemetry_ms = HAL_GetTick();
+#if UART_RX_DIAGNOSTICS
+    last_diag_ms = last_telemetry_ms;
+#endif
 
     /* USART2 RX must be armed in one place only. */
-    (void)HAL_UART_Receive_IT(&huart2, &rx_byte, 1U);
+    UART_ArmRx();
+    taskEXIT_CRITICAL();
 
     for (;;)
     {
-        if (rx_overflow) {
+        if (rx_fault || rx_overflow) {
             taskENTER_CRITICAL();
+            /* Never parse a partial command after an RX discontinuity.
+             * Abort RX only; telemetry TX remains running. No DMA is used. */
+            Control_Stop(COMMAND_PARSE);
             rx_fifo.tail = rx_fifo.head;
             rx_overflow = 0U;
-            taskEXIT_CRITICAL();
+            rx_fault = 0U;
+            g_uart_rx_ready = 0U;
             command_index = 0U;
             discard_line = 1U;
-            Control_Stop(COMMAND_PARSE);
+            if (HAL_UART_AbortReceive(&huart2) == HAL_OK) {
+                __HAL_UART_CLEAR_OREFLAG(&huart2);
+                UART_ArmRx();
+                if (!rx_fault) g_uart_rx_recovery_count++;
+            } else {
+                g_uart_rx_rearm_fail_count++;
+                rx_fault = 1U;
+            }
+            taskEXIT_CRITICAL();
         }
-        while (RingBuffer_Get(&rx_fifo, &value) != 0)
+        while (!rx_fault && !rx_overflow &&
+               RingBuffer_Get(&rx_fifo, &value) != 0)
         {
             if (value == (uint8_t)'\n')
             {
+                g_uart_rx_line_count++;
                 command_buffer[command_index] = '\0';
                 if (!discard_line) Parse_Command(command_buffer);
                 discard_line = 0U;
@@ -324,6 +453,12 @@ void Communication_Task(void const *argument)
                 last_telemetry_ms = now_ms;
                 Send_VehicleTelemetry();
             }
+#if UART_RX_DIAGNOSTICS
+            if ((now_ms - last_diag_ms) >= UART_DIAG_PERIOD_MS) {
+                last_diag_ms = now_ms;
+                Send_UartDiagnostics(now_ms);
+            }
+#endif
         }
 
         osDelay(1U);

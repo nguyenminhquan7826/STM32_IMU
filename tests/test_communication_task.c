@@ -6,7 +6,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-UART_HandleTypeDef huart2={USART2};
+UART_HandleTypeDef huart2={.Instance=USART2};
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef *u){u->ErrorCode=0;return HAL_OK;}
 PID_Handle_t pid;
 int steerAngle=75,motorSpeed=0;
 static uint32_t now;
