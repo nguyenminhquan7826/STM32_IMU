@@ -114,6 +114,11 @@ int CommandGuard_Process(CommandGuard *s, const char *line, uint32_t now,
   }
   if (strcmp(fields[3], "ARM") && strcmp(fields[3], "RUN"))
     return reject(s, COMMAND_PARSE);
+#ifdef NMPC_OVERSPEED_TEST_BUILD
+  /* Independent neutral-only restriction for the test image. */
+  if (speed != 0.0f || angle != COMMAND_SERVO_CENTER)
+    return reject(s, COMMAND_RANGE);
+#endif
   if (s->speed_fault_latched)
     return reject(s, COMMAND_RANGE);
   if (s->have_sequence && ((uint32_t)(*seq - s->sequence) == 0 ||

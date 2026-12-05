@@ -16,6 +16,8 @@ CASES={
  'imu_config':['tests/test_imu_config.c',SRC+'imu_config.c'],
  'encoder_counter':['tests/test_encoder_counter.c',SRC+'encoder_counter.c'],
  'encoder_task':['tests/test_encoder_task.c',SRC+'encoder.c',SRC+'encoder_counter.c',SRC+'command_guard.c'],
+ 'encoder_fault_injection':['tests/test_encoder_task.c',SRC+'encoder.c',SRC+'encoder_counter.c',SRC+'command_guard.c'],
+ 'neutral_test_guard':['tests/test_neutral_test_guard.c',SRC+'command_guard.c'],
  'telemetry_format':['tests/test_telemetry_format.c',SRC+'telemetry_format.c'],
  'communication_v2':['tests/test_communication_task.c',SRC+'communication.c',SRC+'telemetry_format.c',SRC+'command_guard.c'],
  'communication_v1':['tests/test_communication_task.c',SRC+'communication.c',SRC+'telemetry_format.c',SRC+'command_guard.c']}
@@ -28,6 +30,7 @@ def main():
    cmd=['gcc','-std=c11','-Wall','-Wextra','-Werror','-Itests/stubs','-IBosch_update/Core/Inc']
    if a.sanitize:cmd+=['-fsanitize=address,undefined']
    if name=='communication_v1':cmd+=['-DTELEMETRY_PROTOCOL_VERSION=1']
+   if name in ('encoder_fault_injection','neutral_test_guard'):cmd+=['-DNMPC_OVERSPEED_TEST_BUILD=1']
    subprocess.run(cmd+files+['-o',str(tmp/name)],cwd=ROOT,check=True)
    r=subprocess.run([str(tmp/name)],capture_output=True,text=True,check=True)
    print(name+': PASS',flush=True)

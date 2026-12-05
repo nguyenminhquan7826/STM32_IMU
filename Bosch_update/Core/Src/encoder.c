@@ -17,6 +17,14 @@ volatile float car_speed_mps = 0.0f;
 volatile Encoder_Data_t g_encoder_latest;
 volatile Encoder_TaskStatus_t g_encoder_task_status;
 
+#ifdef NMPC_OVERSPEED_TEST_BUILD
+/* Test-only image: these symbols must not exist in the production ELF.
+ * Only the guard input is synthetic; encoder telemetry is unchanged. */
+volatile uint32_t g_overspeed_test_injected = 0U;
+volatile uint32_t g_overspeed_test_injection_ms = 0U;
+volatile float g_overspeed_test_guard_input = 0.0f;
+#endif
+
 float pulses_to_mps(int pulses)
 {
     const float motor_revolutions =
@@ -72,6 +80,10 @@ void Encoder_Task(void const *argument)
     TickType_t last_wake_time;
     EncoderCounterState counter;
     uint32_t consumed_stop_generation = 0U;
+#ifdef NMPC_OVERSPEED_TEST_BUILD
+    uint32_t neutral_since = 0U, neutral_generation = 0U;
+    uint8_t neutral_timing = 0U;
+#endif
     const float metres_per_count = GEAR_RATIO * (2.0f*M_PI*WHEEL_RADIUS_M)/PULSES_PER_REV;
     (void)argument;
     g_encoder_task_status.start_status = HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
@@ -119,7 +131,33 @@ void Encoder_Task(void const *argument)
             taskENTER_CRITICAL();
             /* Evaluate every valid encoder sample before PID, not only
              * the 40 ms telemetry packets sent to the Pi. */
+#ifdef NMPC_OVERSPEED_TEST_BUILD
+            /* Watchdog remains active. One injection per boot after a
+             * continuous neutral armed interval, with no physical motion.
+             * Never modify speed_fault_latched or armed directly. */
+            float measured_for_guard = sample.speed_mps;
+            Control_GetCommand(&command);
+            if (command.armed && command.speed == 0.0f &&
+                command.servo == COMMAND_SERVO_CENTER &&
+                sample.delta_ticks == 0 && sample.speed_mps == 0.0f &&
+                !g_overspeed_test_injected) {
+                if (!neutral_timing || neutral_generation != command.stop_generation) {
+                    neutral_since = timestamp_ms;
+                    neutral_generation = command.stop_generation;
+                    neutral_timing = 1U;
+                } else if ((uint32_t)(timestamp_ms - neutral_since) >= 1000U) {
+                    measured_for_guard = 0.16f;
+                    g_overspeed_test_guard_input = measured_for_guard;
+                    g_overspeed_test_injection_ms = timestamp_ms;
+                    g_overspeed_test_injected = 1U;
+                }
+            } else {
+                neutral_timing = 0U;
+            }
+            Control_CheckMeasuredSpeed(measured_for_guard);
+#else
             Control_CheckMeasuredSpeed(sample.speed_mps);
+#endif
             Control_GetCommand(&command);
             if (command.stop_generation != consumed_stop_generation) {
                 PID_Reset(&pid);
