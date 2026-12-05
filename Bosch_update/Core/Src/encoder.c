@@ -117,6 +117,9 @@ void Encoder_Task(void const *argument)
         {
             CommandGuard command;
             taskENTER_CRITICAL();
+            /* Evaluate every valid encoder sample before PID, not only
+             * the 40 ms telemetry packets sent to the Pi. */
+            Control_CheckMeasuredSpeed(sample.speed_mps);
             Control_GetCommand(&command);
             if (command.stop_generation != consumed_stop_generation) {
                 PID_Reset(&pid);

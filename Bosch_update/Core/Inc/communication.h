@@ -14,6 +14,8 @@ extern "C" {
 extern volatile CommandGuard g_command_guard;
 void Control_GetCommand(CommandGuard *output);
 void Control_Stop(uint8_t reason);
+/* Atomic measured-speed interlock; returns nonzero when speed fault latched. */
+int Control_CheckMeasuredSpeed(float measured_mps);
 void Control_ActuatorStep(void);
 
 /* Pi -> STM32 command receiver. */

@@ -8,14 +8,20 @@ int motorSpeed = 400, steerAngle = 75;
 static CommandGuard command;
 static int enc_ok = 1, imu_ok = 1, pwm, servo;
 static uint32_t now;
+static float measured_speed = .1f;
 uint32_t HAL_GetTick(void) { return now; }
 void Control_GetCommand(CommandGuard *s) {
   CommandGuard_Tick(&command, now);
   *s = command;
 }
 void Control_Stop(uint8_t reason) { CommandGuard_Stop(&command, reason); }
+int Control_CheckMeasuredSpeed(float v) {
+  int fault=CommandGuard_CheckMeasuredSpeed(&command,v);
+  if(fault) motorSpeed=0;
+  return fault;
+}
 uint8_t Encoder_GetLatest(Encoder_Data_t *s, uint32_t age) {
-  (void)s;
+  s->speed_mps = measured_speed;
   assert(age == 100);
   return enc_ok;
 }
@@ -57,6 +63,14 @@ int main(void) {
   command.speed = 0;
   Control_ActuatorStep();
   assert(pwm == 0);
-  puts("Actual actuator gate: disarm/zero, sensor error, stale encoder and "
+  CommandGuard_Init(&command);
+  command.armed=1; command.speed=.1f; command.servo=90; motorSpeed=400;
+  measured_speed=.1922f;
+  Control_ActuatorStep();
+  assert(pwm==0 && servo==75 && !command.armed && command.speed_fault_latched);
+  measured_speed=.1f; motorSpeed=400;
+  Control_ActuatorStep();
+  assert(pwm==0 && servo==75);
+  puts("Actual actuator gate: overspeed latch, disarm/zero, sensor error, stale encoder and "
        "watchdog PASS");
 }

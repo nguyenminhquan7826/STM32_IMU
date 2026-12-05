@@ -21,6 +21,13 @@ void Control_ActuatorStep(void) {
     command.speed = 0;
     command.servo = COMMAND_SERVO_CENTER;
   }
+  /* Independent pre-PWM check covers an ARM arriving between encoder ticks.
+   * The sample is initialized only if the armed sensor gate above succeeded. */
+  if (command.armed && Control_CheckMeasuredSpeed(encoder.speed_mps)) {
+    command.armed = 0;
+    command.speed = 0;
+    command.servo = COMMAND_SERVO_CENTER;
+  }
   pwm = (command.armed && command.speed > 0) ? motorSpeed : 0;
   if (pwm < 0)
     pwm = 0;

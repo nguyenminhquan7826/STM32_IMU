@@ -14,17 +14,23 @@ static jmp_buf exit_task;
 static HAL_StatusTypeDef start_status;
 static uint32_t now,interval;
 static int waits,pid_calls,reset_calls,require_reset;
+static unsigned next_count;
 static CommandGuard command;
 void Control_GetCommand(CommandGuard *s){*s=command;}
+int Control_CheckMeasuredSpeed(float v){
+ int fault=CommandGuard_CheckMeasuredSpeed(&command,v);
+ if(fault)motorSpeed=0;
+ return fault;
+}
 void PID_Reset(PID_Handle_t *p){(void)p;reset_calls++;}
 static float pid_dt;
 uint32_t HAL_GetTick(void){return now;}
 TickType_t xTaskGetTickCount(void){return now;}
 HAL_StatusTypeDef HAL_TIM_Encoder_Start(TIM_HandleTypeDef *h,uint32_t channel){assert(h==&htim3&&channel==TIM_CHANNEL_ALL);return start_status;}
 int32_t osDelay(uint32_t ms){(void)ms;longjmp(exit_task,1);return 0;}
-void vTaskDelayUntil(TickType_t *last,TickType_t dt){(void)last;(void)dt;if(waits++)longjmp(exit_task,1);now+=interval;timer.CNT=10;}
+void vTaskDelayUntil(TickType_t *last,TickType_t dt){(void)last;(void)dt;if(waits++)longjmp(exit_task,1);now+=interval;timer.CNT=next_count;}
 float PID_Update(PID_Handle_t *p,float speed,float dt){(void)p;(void)speed;if(require_reset)assert(reset_calls==1);pid_calls++;pid_dt=dt;return 123;}
-static void reset(void){memset((void*)&g_encoder_latest,0,sizeof(g_encoder_latest));memset((void*)&g_encoder_task_status,0,sizeof(g_encoder_task_status));timer.CNT=0;htim3.Instance=&timer;now=100;interval=20;waits=pid_calls=0;pid_dt=0;motorSpeed=999;reset_calls=0;require_reset=0;CommandGuard_Init(&command);command.armed=1;command.speed=.1f;}
+static void reset(void){memset((void*)&g_encoder_latest,0,sizeof(g_encoder_latest));memset((void*)&g_encoder_task_status,0,sizeof(g_encoder_task_status));timer.CNT=0;next_count=10;htim3.Instance=&timer;now=100;interval=20;waits=pid_calls=0;pid_dt=0;motorSpeed=999;reset_calls=0;require_reset=0;CommandGuard_Init(&command);command.armed=1;command.speed=.1f;}
 int main(void){
  reset();start_status=HAL_ERROR;if(setjmp(exit_task)==0)Encoder_Task(NULL);
  assert(!g_encoder_latest.valid&&!g_encoder_task_status.initialized&&g_encoder_task_status.start_status==HAL_ERROR&&motorSpeed==0&&pid_calls==0);
@@ -37,5 +43,9 @@ int main(void){
  assert(motorSpeed==0&&pid_calls==0&&reset_calls==1);
  reset();start_status=HAL_OK;interval=0;if(setjmp(exit_task)==0)Encoder_Task(NULL);
  assert(!g_encoder_latest.valid&&g_encoder_task_status.zero_interval_samples==1&&pid_calls==0&&motorSpeed==0);
- puts("Encoder startup failure, measured PID interval and zero-dt rejection PASS");
+ reset();start_status=HAL_OK;interval=10;next_count=30;
+ if(setjmp(exit_task)==0)Encoder_Task(NULL);
+ assert(g_encoder_latest.speed_mps>COMMAND_MEASURED_MAX_SPEED_MPS);
+ assert(!command.armed&&command.speed_fault_latched&&motorSpeed==0&&pid_calls==0);
+ puts("Encoder startup failure, measured PID interval, overspeed before PID and zero-dt rejection PASS");
 }

@@ -24,7 +24,19 @@ void CommandGuard_Stop(CommandGuard *s, uint8_t reason) {
   s->armed = 0;
   s->speed = 0;
   s->servo = COMMAND_SERVO_CENTER;
-  s->reason = reason;
+  s->reason = s->speed_fault_latched ? COMMAND_RANGE : reason;
+}
+int CommandGuard_CheckMeasuredSpeed(CommandGuard *s, float measured_mps) {
+  if (s->speed_fault_latched)
+    return 1;
+  if (s->armed && (!isfinite(measured_mps) ||
+                   fabsf(measured_mps) > COMMAND_MEASURED_MAX_SPEED_MPS)) {
+    s->speed_fault_latched = 1;
+    s->speed_faults++;
+    CommandGuard_Stop(s, COMMAND_RANGE);
+    return 1;
+  }
+  return 0;
 }
 int CommandGuard_Tick(CommandGuard *s, uint32_t now) {
   if (s->armed && (uint32_t)(now - s->last_ms) >= COMMAND_TIMEOUT_MS) {
@@ -102,6 +114,8 @@ int CommandGuard_Process(CommandGuard *s, const char *line, uint32_t now,
   }
   if (strcmp(fields[3], "ARM") && strcmp(fields[3], "RUN"))
     return reject(s, COMMAND_PARSE);
+  if (s->speed_fault_latched)
+    return reject(s, COMMAND_RANGE);
   if (s->have_sequence && ((uint32_t)(*seq - s->sequence) == 0 ||
                            (uint32_t)(*seq - s->sequence) >= 0x80000000U))
     return reject(s, COMMAND_SEQUENCE);

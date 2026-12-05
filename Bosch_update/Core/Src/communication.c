@@ -257,6 +257,18 @@ void Control_GetCommand(CommandGuard *output)
     if (!output->armed || output->speed <= 0.0f) motorSpeed = 0;
     taskEXIT_CRITICAL();
 }
+int Control_CheckMeasuredSpeed(float measured_mps)
+{
+    CommandGuard snapshot;
+    int fault;
+    taskENTER_CRITICAL();
+    snapshot = g_command_guard;
+    fault = CommandGuard_CheckMeasuredSpeed(&snapshot, measured_mps);
+    g_command_guard = snapshot;
+    if (fault) motorSpeed = 0;
+    taskEXIT_CRITICAL();
+    return fault;
+}
 void Control_Stop(uint8_t reason)
 {
     CommandGuard snapshot;
