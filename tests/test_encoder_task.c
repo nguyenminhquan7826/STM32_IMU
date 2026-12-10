@@ -43,7 +43,7 @@ int main(void){
  assert(motorSpeed==0&&pid_calls==0&&reset_calls==1);
  reset();start_status=HAL_OK;interval=0;if(setjmp(exit_task)==0)Encoder_Task(NULL);
  assert(!g_encoder_latest.valid&&g_encoder_task_status.zero_interval_samples==1&&pid_calls==0&&motorSpeed==0);
- reset();start_status=HAL_OK;interval=10;next_count=30;
+ reset();start_status=HAL_OK;interval=10;next_count=32;
  if(setjmp(exit_task)==0)Encoder_Task(NULL);
  assert(g_encoder_latest.speed_mps>COMMAND_MEASURED_MAX_SPEED_MPS);
  assert(!command.armed&&command.speed_fault_latched&&motorSpeed==0&&pid_calls==0);
