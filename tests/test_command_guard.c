@@ -65,16 +65,16 @@ int main(void) {
          COMMAND_OK);
   assert(CommandGuard_Process(&s, make(11, "ARM", "0", 75), 255, &seq) ==
          COMMAND_OK);
-  assert(CommandGuard_Process(&s, make(12, "RUN", "0.1", 75), 256, &seq) ==
+  assert(CommandGuard_Process(&s, make(12, "RUN", "0.2", 75), 256, &seq) ==
          COMMAND_OK);
   assert(s.stop_generation == generation + 1 && s.armed);
   /* Rejected excessive request does not extend watchdog or change command. */
-  assert(CommandGuard_Process(&s, make(13, "RUN", "0.150001", 75), 257, &seq) ==
+  assert(CommandGuard_Process(&s, make(13, "RUN", "0.200001", 75), 257, &seq) ==
          COMMAND_RANGE);
   assert(s.last_ms == 256 && s.sequence == 12 && s.armed);
-  assert(!CommandGuard_CheckMeasuredSpeed(&s, .15f));
+  assert(!CommandGuard_CheckMeasuredSpeed(&s, .26f));
   generation = s.stop_generation;
-  assert(CommandGuard_CheckMeasuredSpeed(&s, .1922f));
+  assert(CommandGuard_CheckMeasuredSpeed(&s, .261f));
   assert(!s.armed && s.speed == 0 && s.servo == 75 &&
          s.speed_fault_latched && s.speed_faults == 1 &&
          s.stop_generation == generation + 1 && s.reason == COMMAND_RANGE);
@@ -88,7 +88,7 @@ int main(void) {
   assert(!s.speed_fault_latched && !s.armed);
   assert(!CommandGuard_CheckMeasuredSpeed(&s, .2f)); /* disarmed hand movement */
   assert(CommandGuard_Process(&s, make(1, "ARM", "0", 75), 1, &seq) == COMMAND_OK);
-  assert(CommandGuard_CheckMeasuredSpeed(&s, -.16f));
+  assert(CommandGuard_CheckMeasuredSpeed(&s, -.261f));
   CommandGuard_Init(&s);
   assert(CommandGuard_Process(&s, make(1, "ARM", "0", 75), 1, &seq) == COMMAND_OK);
   assert(CommandGuard_CheckMeasuredSpeed(&s, NAN));
