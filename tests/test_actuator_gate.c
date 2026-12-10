@@ -65,7 +65,7 @@ int main(void) {
   assert(pwm == 0);
   CommandGuard_Init(&command);
   command.armed=1; command.speed=.1f; command.servo=90; motorSpeed=400;
-  measured_speed=.1922f;
+  measured_speed=.261f;
   Control_ActuatorStep();
   assert(pwm==0 && servo==75 && !command.armed && command.speed_fault_latched);
   measured_speed=.1f; motorSpeed=400;
