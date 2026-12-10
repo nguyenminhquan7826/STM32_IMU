@@ -4,8 +4,8 @@
 #include <stdint.h>
 #define COMMAND_TIMEOUT_MS 300U
 /* Experimental vehicle limit, independent of the Pi NMPC configuration. */
-#define COMMAND_MAX_SPEED_MPS 0.15f
-#define COMMAND_MEASURED_MAX_SPEED_MPS 0.15f
+#define COMMAND_MAX_SPEED_MPS 0.20f
+#define COMMAND_MEASURED_MAX_SPEED_MPS 0.26f
 #define COMMAND_SERVO_CENTER 75
 #define COMMAND_SERVO_MIN 45
 #define COMMAND_SERVO_MAX 105
