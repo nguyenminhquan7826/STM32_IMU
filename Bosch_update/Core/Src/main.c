@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "clock_diag.h"
+#include <stdio.h>
 #include "freertos_tasks.h"   // file quan ly cac task == file logic
 /* USER CODE END Includes */
 
@@ -80,6 +81,52 @@ void Read_Encoder(void const * argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* V11.4B.0 is a dedicated bench image, NOT a drivable firmware.
+ * Hold all actuator-related outputs low; keep motor and servo power physically
+ * disconnected even with this precaution. No PWM or command tasks are started. */
+static void HseProbe_DisableOutputs(void)
+{
+  GPIO_InitTypeDef pins = {0};
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  pins.Pin = L_EN_Pin | R_EN_Pin | R_PWM_Pin | L_PWM_Pin | SERVO_Pin;
+  HAL_GPIO_WritePin(GPIOA, pins.Pin, GPIO_PIN_RESET);
+  pins.Mode = GPIO_MODE_OUTPUT_PP;
+  pins.Pull = GPIO_NOPULL;
+  pins.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &pins);
+}
+
+static void HseProbe_Run(void)
+{
+  HseProbeStatus result;
+  char line[256];
+  MX_USART2_UART_Init();
+  ClockDiag_Capture();
+  result = ClockDiag_VehicleReady(VEHICLE_HSI_TRIM)
+           ? ClockDiag_ProbeHse() : HSE_PROBE_PRECONDITION;
+  for (;;)
+  {
+    int n;
+    ClockDiag_Capture();
+    n = snprintf(line, sizeof(line),
+      "HSEPROBE,1,status=%u,ready=%u,bypass=%u,sysclk_src=%u,pll_hse=%u,"
+      "nominal_hclk=%lu,tick_ok=%u,cr=0x%08lX,cfgr=0x%08lX,pll=0x%08lX,"
+      "tick_ms=%lu,probe_only=1\r\n",
+      (unsigned)result, (unsigned)g_clock_config_latest.hse_ready,
+      (unsigned)g_clock_config_latest.hse_bypass_configured,
+      (unsigned)g_clock_config_latest.sysclk_source_code,
+      (unsigned)g_clock_config_latest.pll_source_hse,
+      (unsigned long)g_clock_config_latest.hclk_hz_nominal,
+      (unsigned)g_clock_config_latest.expected_1ms_config,
+      (unsigned long)g_clock_config_latest.rcc_cr,
+      (unsigned long)g_clock_config_latest.rcc_cfgr,
+      (unsigned long)g_clock_config_latest.rcc_pllcfgr,
+      (unsigned long)g_clock_config_latest.timestamp_ms);
+    if (n > 0 && (size_t)n < sizeof(line))
+      (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)n, 100U);
+    HAL_Delay(1000U);
+  }
+}
 
 /* USER CODE END 0 */
 
@@ -98,6 +145,7 @@ int main(void)
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
+  HseProbe_DisableOutputs();
 
   /* USER CODE BEGIN Init */
 
@@ -109,6 +157,7 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+  HseProbe_Run(); /* Never returns: no motor, servo, encoder or RTOS init. */
 
   /* USER CODE END SysInit */
 
