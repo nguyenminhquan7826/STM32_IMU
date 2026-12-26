@@ -1,6 +1,10 @@
 #ifndef CLOCK_DIAG_H
 #define CLOCK_DIAG_H
 #include "stm32f4xx_hal.h"
+/* Board-specific, measured trim only. Never adapt a running control clock. */
+#ifndef VEHICLE_HSI_TRIM
+#define VEHICLE_HSI_TRIM RCC_HSICALIBRATION_DEFAULT
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,6 +27,7 @@ typedef struct {
 } ClockDiagSnapshot_t;
 extern volatile ClockDiagSnapshot_t g_clock_config_latest;
 void ClockDiag_Capture(void);
+int ClockDiag_VehicleReady(uint32_t expected_trim);
 #ifdef __cplusplus
 }
 #endif

@@ -29,6 +29,14 @@ static void setup(void) {
 int main(void) {
   setup();
   ClockDiag_Capture();
+  assert(ClockDiag_VehicleReady(16U));
+  assert(!ClockDiag_VehicleReady(15U));
+  assert(!ClockDiag_VehicleReady(32U));
+  test_tim4.PSC = 82U;
+  ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  setup();
+  ClockDiag_Capture();
   assert(g_clock_config_latest.valid &&
          g_clock_config_latest.sysclk_source_code == 2);
   assert(g_clock_config_latest.pll_source_hse == 0 &&

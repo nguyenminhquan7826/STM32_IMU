@@ -195,6 +195,15 @@ int main(void) {
   assert(sample.yaw_deg==10.f&&sample.roll_deg==4.f&&sample.pitch_deg==-5.f);
   assert(sample.read_end_ms-sample.read_start_ms==2&&sample.timestamp_ms==sample.read_end_ms);
   assert(sample.valid && sample.fusion_healthy);
+  g_imu_latest = sample;
+  assert(IMU_GetLatest(&sample, 2U));
+  assert(!IMU_GetLatest(&sample, 1U));
+  assert(IMU_GetLatest(&sample, 0U));
+  g_imu_latest.read_start_ms = UINT32_MAX - 2U;
+  g_imu_latest.read_end_ms = g_imu_latest.timestamp_ms = 1U;
+  tick = 2U;
+  assert(IMU_GetLatest(&sample, 5U));
+  assert(!IMU_GetLatest(&sample, 4U));
   regs[0x3A] = 9;
   assert(BNO055_ReadData(&d, &sample) == HAL_OK);
   assert(sample.valid && !sample.fusion_healthy && sample.system_error == 9);

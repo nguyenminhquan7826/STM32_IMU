@@ -67,3 +67,15 @@ void ClockDiag_Capture(void) {
   g_clock_config_latest = s;
   g_clock_config_latest.valid = 1U;
 }
+
+/* This profile uses HSI -> PLL -> SYSCLK, APB1 / 2 and a 1 kHz TIM4. */
+int ClockDiag_VehicleReady(uint32_t expected_trim) {
+  const volatile ClockDiagSnapshot_t *s = &g_clock_config_latest;
+  return s->valid && s->expected_1ms_config && s->hal_tick_increment_ms == 1U &&
+         s->sysclk_source_code == 2U && !s->pll_source_hse &&
+         expected_trim <= 31U && s->hsi_trim == expected_trim &&
+         s->pllm == 8U && s->plln == 84U && s->pllp == 2U &&
+         s->hclk_hz_nominal == 84000000U && s->pclk1_hz_nominal == 42000000U &&
+         s->pclk2_hz_nominal == 84000000U && s->tim4_input_hz_nominal == 84000000U &&
+         s->tim4_psc == 83U && s->tim4_arr == 999U;
+}

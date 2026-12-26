@@ -796,7 +796,8 @@ uint8_t IMU_GetLatest(BNO055_Data_t *output,
         return 0U;
     }
 
-    age_ms = HAL_GetTick() - output->timestamp_ms;
+    /* Include both I2C bursts in freshness. Keep TEL2 imu_ms == read_end_ms. */
+    age_ms = HAL_GetTick() - output->read_start_ms;
 
     if ((max_age_ms != 0U) && (age_ms > max_age_ms))
     {

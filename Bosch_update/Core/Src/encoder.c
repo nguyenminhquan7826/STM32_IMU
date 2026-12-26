@@ -84,7 +84,11 @@ void Encoder_Task(void const *argument)
         /* Keep telemetry alive to expose start_status; no PID on invalid feedback. */
         for (;;) { osDelay(100U); }
     }
-    EncoderCounter_Reset(&counter, (uint16_t)__HAL_TIM_GET_COUNTER(&htim3), HAL_GetTick());
+    taskENTER_CRITICAL();
+    const uint16_t first_count = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
+    const uint32_t first_ms = HAL_GetTick();
+    taskEXIT_CRITICAL();
+    EncoderCounter_Reset(&counter, first_count, first_ms);
     g_encoder_task_status.initialized = 1U;
     last_wake_time = xTaskGetTickCount();
     for (;;) {
@@ -93,8 +97,11 @@ void Encoder_Task(void const *argument)
         uint16_t current_counter;
         /* First sample also needs a nonzero measurement window. */
         vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(SAMPLE_MS));
+        /* Avoid an RTOS task switch between count and time. Keep PID outside. */
+        taskENTER_CRITICAL();
         current_counter = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
         timestamp_ms = HAL_GetTick();
+        taskEXIT_CRITICAL();
         if (!EncoderCounter_Update(&counter, current_counter, timestamp_ms, metres_per_count, &sample)) {
             taskENTER_CRITICAL();
             g_encoder_latest.valid = 0U;
