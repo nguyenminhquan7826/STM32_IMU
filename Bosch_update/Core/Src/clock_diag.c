@@ -79,3 +79,28 @@ int ClockDiag_VehicleReady(uint32_t expected_trim) {
          s->pclk2_hz_nominal == 84000000U && s->tim4_input_hz_nominal == 84000000U &&
          s->tim4_psc == 83U && s->tim4_arr == 999U;
 }
+
+/* Bench-only probe. Do not switch SYSCLK or reprogram the PLL.
+ * Check both HAL tick timeout and a finite iteration bound. The latter also
+ * terminates if the HAL timebase stalls. HSE remains on only on success. */
+HseProbeStatus ClockDiag_ProbeHse(void) {
+  uint32_t start, i;
+  if (((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos) != 2U ||
+      (RCC->PLLCFGR & RCC_PLLCFGR_PLLSRC) != 0U ||
+      (RCC->CR & (RCC_CR_HSEON | RCC_CR_HSERDY | RCC_CR_CSSON)) != 0U)
+    return HSE_PROBE_PRECONDITION;
+
+  RCC->CR |= RCC_CR_HSEBYP; /* HSE must be off when changing HSEBYP. */
+  RCC->CR |= RCC_CR_HSEON;
+  start = HAL_GetTick();
+  for (i = 0; i < 2000000U; ++i) {
+    if ((RCC->CR & RCC_CR_HSERDY) != 0U)
+      return HSE_PROBE_READY;
+    if ((uint32_t)(HAL_GetTick() - start) >= 100U) {
+      RCC->CR &= ~RCC_CR_HSEON;
+      return HSE_PROBE_TIMEOUT;
+    }
+  }
+  RCC->CR &= ~RCC_CR_HSEON;
+  return HSE_PROBE_POLL_LIMIT;
+}
