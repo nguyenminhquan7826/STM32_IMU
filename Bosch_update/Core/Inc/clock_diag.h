@@ -26,6 +26,13 @@ typedef struct {
   double tim4_update_hz_nominal, hal_ms_per_nominal_second;
 } ClockDiagSnapshot_t;
 extern volatile ClockDiagSnapshot_t g_clock_config_latest;
+typedef enum {
+  HSE_PROBE_TIMEOUT = 0,
+  HSE_PROBE_READY = 1,
+  HSE_PROBE_PRECONDITION = 2,
+  HSE_PROBE_POLL_LIMIT = 3
+} HseProbeStatus;
+HseProbeStatus ClockDiag_ProbeHse(void);
 void ClockDiag_Capture(void);
 int ClockDiag_VehicleReady(uint32_t expected_trim);
 #ifdef __cplusplus
