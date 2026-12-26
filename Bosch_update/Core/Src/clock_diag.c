@@ -68,13 +68,22 @@ void ClockDiag_Capture(void) {
   g_clock_config_latest.valid = 1U;
 }
 
-/* This profile uses HSI -> PLL -> SYSCLK, APB1 / 2 and a 1 kHz TIM4. */
+/* Nucleo external 8 MHz bypass -> PLL -> SYSCLK, CSS, 1 kHz TIM4. */
 int ClockDiag_VehicleReady(uint32_t expected_trim) {
   const volatile ClockDiagSnapshot_t *s = &g_clock_config_latest;
   return s->valid && s->expected_1ms_config && s->hal_tick_increment_ms == 1U &&
-         s->sysclk_source_code == 2U && !s->pll_source_hse &&
+         s->sysclk_source_code == 2U && s->pll_source_hse &&
+         s->hse_ready && s->hse_bypass_configured &&
+         (s->rcc_cr & (RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON |
+                       RCC_CR_PLLRDY | RCC_CR_HSION | RCC_CR_HSIRDY)) ==
+             (RCC_CR_HSEON | RCC_CR_CSSON | RCC_CR_PLLON |
+              RCC_CR_PLLRDY | RCC_CR_HSION | RCC_CR_HSIRDY) &&
+         s->hse_hz_assumed == 8000000U && s->ahb_divider == 1U &&
+         s->apb1_divider == 2U && s->timpre == 0U &&
+         s->system_core_clock_hz_nominal == 84000000U &&
+         s->sysclk_hz_nominal == 84000000U &&
          expected_trim <= 31U && s->hsi_trim == expected_trim &&
-         s->pllm == 8U && s->plln == 84U && s->pllp == 2U &&
+         s->pllm == 4U && s->plln == 84U && s->pllp == 2U && s->pllq == 4U &&
          s->hclk_hz_nominal == 84000000U && s->pclk1_hz_nominal == 42000000U &&
          s->pclk2_hz_nominal == 84000000U && s->tim4_input_hz_nominal == 84000000U &&
          s->tim4_psc == 83U && s->tim4_arr == 999U;

@@ -77,7 +77,7 @@ extern uint32_t SystemCoreClock;
 #define RCC (&test_rcc)
 #define TIM4 (&test_tim4)
 #define HSI_VALUE 16000000U
-#define HSE_VALUE 25000000U
+#define HSE_VALUE 8000000U
 #define RCC_CFGR_SWS 0xCU
 #define RCC_CFGR_SWS_Pos 2U
 #define RCC_CFGR_HPRE 0xF0U
@@ -96,6 +96,12 @@ extern uint32_t SystemCoreClock;
 #define RCC_CR_HSITRIM_Pos 3U
 #define RCC_CR_HSICAL 0xFF00U
 #define RCC_CR_HSICAL_Pos 8U
+#define RCC_CR_HSION (1U << 0)
+#define RCC_CR_HSIRDY (1U << 1)
+#define RCC_CR_HSEON (1U << 16)
+#define RCC_CR_CSSON (1U << 19)
+#define RCC_CR_PLLON (1U << 24)
+#define RCC_CR_PLLRDY (1U << 25)
 #define RCC_CR_HSEBYP (1U << 18)
 #define RCC_CR_HSERDY (1U << 17)
 #define RCC_DCKCFGR_TIMPRE (1U << 24)

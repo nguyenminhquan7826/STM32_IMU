@@ -18,8 +18,9 @@ static void setup(void) {
   hclk = 84000000;
   pclk1 = 42000000;
   pclk2 = 84000000;
-  test_rcc.CR = (16U << 3) | (127U << 8) | 3U;
-  test_rcc.PLLCFGR = 8U | (84U << 6) | (4U << 24);
+  test_rcc.CR = (16U << 3) | (127U << 8) | 3U | RCC_CR_HSEON |
+      RCC_CR_HSERDY | RCC_CR_HSEBYP | RCC_CR_CSSON | RCC_CR_PLLON | RCC_CR_PLLRDY;
+  test_rcc.PLLCFGR = 4U | (84U << 6) | (4U << 24) | RCC_PLLCFGR_PLLSRC;
   test_rcc.CFGR = (2U << 2) | (4U << 10);
   test_tim4.PSC = 83;
   test_tim4.ARR = 999;
@@ -39,8 +40,8 @@ int main(void) {
   ClockDiag_Capture();
   assert(g_clock_config_latest.valid &&
          g_clock_config_latest.sysclk_source_code == 2);
-  assert(g_clock_config_latest.pll_source_hse == 0 &&
-         g_clock_config_latest.pllm == 8 && g_clock_config_latest.plln == 84 &&
+  assert(g_clock_config_latest.pll_source_hse == 1 &&
+         g_clock_config_latest.pllm == 4 && g_clock_config_latest.plln == 84 &&
          g_clock_config_latest.pllp == 2);
   assert(g_clock_config_latest.hsi_trim == 16 &&
          g_clock_config_latest.hsi_factory_cal == 127);
@@ -90,5 +91,25 @@ int main(void) {
   assert(g_clock_config_latest.pll_source_hse &&
          g_clock_config_latest.hse_ready &&
          g_clock_config_latest.hse_bypass_configured);
-  puts("Read-only clock/PLL/APB/TIM4 decode and nominal tick calculation PASS");
+  assert(ClockDiag_VehicleReady(16U));
+  const uint32_t required[] = {RCC_CR_HSEON, RCC_CR_HSERDY, RCC_CR_HSEBYP,
+      RCC_CR_CSSON, RCC_CR_PLLON, RCC_CR_PLLRDY, RCC_CR_HSION, RCC_CR_HSIRDY};
+  for (unsigned i=0; i<sizeof(required)/sizeof(required[0]); ++i) {
+    setup(); test_rcc.CR &= ~required[i]; ClockDiag_Capture();
+    assert(!ClockDiag_VehicleReady(16U));
+  }
+  setup(); test_rcc.PLLCFGR &= ~RCC_PLLCFGR_PLLSRC; ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  setup(); test_rcc.PLLCFGR ^= (1U << 24); ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  setup(); test_rcc.PLLCFGR ^= 12U; ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  setup(); test_rcc.CFGR &= ~(3U << 2); ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  setup(); SystemCoreClock = 16000000U; ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  SystemCoreClock = 84000000U;
+  setup(); test_rcc.DCKCFGR = RCC_DCKCFGR_TIMPRE; ClockDiag_Capture();
+  assert(!ClockDiag_VehicleReady(16U));
+  puts("HSE bypass/CSS/PLL/APB/TIM4 nominal clock gate PASS");
 }

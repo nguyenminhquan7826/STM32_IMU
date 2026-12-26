@@ -23,6 +23,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "clock_diag.h"
+#if HSE_VALUE != 8000000U
+#error "V11.4B.2 requires 8 MHz external HSE clock"
+#endif
 #include "freertos_tasks.h"   // file quan ly cac task == file logic
 /* USER CODE END Includes */
 
@@ -80,6 +83,26 @@ void Read_Encoder(void const * argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* PA4/PA5 are active-high motor enables. PA0/PA8/PA9 are PWM.
+ * Can run before HAL_Init or from NMI/Error_Handler: no HAL tick/RTOS.
+ * Take GPIO ownership even if a timer was already driving the AF pin. */
+void Vehicle_OutputsOff(void)
+{
+  const uint32_t pins = L_EN_Pin | R_EN_Pin | SERVO_Pin | R_PWM_Pin | L_PWM_Pin;
+  const uint32_t mode_mask = (3UL << 0) | (3UL << 8) | (3UL << 10) |
+                             (3UL << 16) | (3UL << 18);
+  const uint32_t output_mode = (1UL << 0) | (1UL << 8) | (1UL << 10) |
+                               (1UL << 16) | (1UL << 18);
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  GPIOA->BSRR = pins << 16;
+  GPIOA->OTYPER &= ~pins;
+  GPIOA->PUPDR &= ~mode_mask;
+  /* Disable H bridge before disconnecting motor/servo PWM alternate functions. */
+  GPIOA->MODER = (GPIOA->MODER & ~((3UL << 8) | (3UL << 10))) |
+                 (1UL << 8) | (1UL << 10);
+  GPIOA->MODER = (GPIOA->MODER & ~mode_mask) | output_mode;
+  __DSB();
+}
 
 /* USER CODE END 0 */
 
@@ -97,7 +120,8 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-  HAL_Init();
+  Vehicle_OutputsOff();
+  if (HAL_Init() != HAL_OK) { Error_Handler(); }
 
   /* USER CODE BEGIN Init */
 
@@ -152,11 +176,10 @@ int main(void)
 
 
   /* Start servo PWM */
-//  if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK)
-//  {
-//      Error_Handler();
-//  }
-  HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);
+  if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK)
+  {
+      Error_Handler();
+  }
   /* TIM3 is encoder-only; Encoder_Task starts it and checks HAL status. */
 
   /* Initial steering position */
@@ -223,12 +246,13 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
   RCC_OscInitStruct.HSICalibrationValue = VEHICLE_HSI_TRIM;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI;
-  RCC_OscInitStruct.PLL.PLLM = 8;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLM = 4;
   RCC_OscInitStruct.PLL.PLLN = 84;
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
   RCC_OscInitStruct.PLL.PLLQ = 4;
@@ -236,6 +260,9 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+
+  /* CSS must be armed before selecting the external-clock PLL. */
+  HAL_RCC_EnableCSS();
 
   /** Initializes the CPU, AHB and APB buses clocks
   */
@@ -556,7 +583,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, L_EN_Pin|R_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, L_EN_Pin|R_EN_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : L_EN_Pin R_EN_Pin */
   GPIO_InitStruct.Pin = L_EN_Pin|R_EN_Pin;
@@ -657,8 +684,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
+  Vehicle_OutputsOff();
   while (1)
   {
   }

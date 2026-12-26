@@ -1,7 +1,7 @@
 #ifndef CLOCK_DIAG_H
 #define CLOCK_DIAG_H
 #include "stm32f4xx_hal.h"
-/* Board-specific, measured trim only. Never adapt a running control clock. */
+/* HSI trim is for the startup/fault clock only; control uses HSE. */
 #ifndef VEHICLE_HSI_TRIM
 #define VEHICLE_HSI_TRIM RCC_HSICALIBRATION_DEFAULT
 #endif

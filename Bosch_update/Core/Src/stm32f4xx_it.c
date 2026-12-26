@@ -72,6 +72,11 @@ extern TIM_HandleTypeDef htim4;
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
+  /* CSS can switch SYSCLK to HSI without preserving timer rates.
+   * Fail-stop: never resume vehicle control at the fallback frequency. */
+  Vehicle_OutputsOff();
+  __HAL_RCC_CLEAR_IT(RCC_IT_CSS);
+  Error_Handler();
 
   /* USER CODE END NonMaskableInt_IRQn 0 */
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
