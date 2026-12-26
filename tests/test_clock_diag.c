@@ -10,9 +10,17 @@ uint32_t HAL_RCC_GetSysClockFreq(void) { return 84000000; }
 uint32_t HAL_RCC_GetHCLKFreq(void) { return hclk; }
 uint32_t HAL_RCC_GetPCLK1Freq(void) { return pclk1; }
 uint32_t HAL_RCC_GetPCLK2Freq(void) { return pclk2; }
-uint32_t HAL_GetTick(void) { return 12; }
+static uint32_t tick = 12U;
+static int tick_moves, inject_ready;
+uint32_t HAL_GetTick(void) {
+  if (tick_moves) ++tick;
+  if (inject_ready && (test_rcc.CR & RCC_CR_HSEON) && tick == 18U)
+    test_rcc.CR |= RCC_CR_HSERDY;
+  return tick;
+}
 HAL_TickFreqTypeDef HAL_GetTickFreq(void) { return HAL_TICK_FREQ_1KHZ; }
 static void setup(void) {
+  tick = 12U; tick_moves = 0; inject_ready = 0;
   memset(&test_rcc, 0, sizeof(test_rcc));
   memset(&test_tim4, 0, sizeof(test_tim4));
   hclk = 84000000;
@@ -90,5 +98,30 @@ int main(void) {
   assert(g_clock_config_latest.pll_source_hse &&
          g_clock_config_latest.hse_ready &&
          g_clock_config_latest.hse_bypass_configured);
-  puts("Read-only clock/PLL/APB/TIM4 decode and nominal tick calculation PASS");
+  setup();
+  tick_moves = inject_ready = 1;
+  uint32_t pll = test_rcc.PLLCFGR, cfgr = test_rcc.CFGR;
+  assert(ClockDiag_ProbeHse() == HSE_PROBE_READY);
+  assert((test_rcc.CR & (RCC_CR_HSEON | RCC_CR_HSERDY | RCC_CR_HSEBYP)) ==
+         (RCC_CR_HSEON | RCC_CR_HSERDY | RCC_CR_HSEBYP));
+  assert(test_rcc.PLLCFGR == pll && test_rcc.CFGR == cfgr);
+  setup();
+  tick_moves = 1;
+  tick = 0xfffffffaU;
+  assert(ClockDiag_ProbeHse() == HSE_PROBE_TIMEOUT);
+  assert(!(test_rcc.CR & RCC_CR_HSEON));
+  setup();
+  assert(ClockDiag_ProbeHse() == HSE_PROBE_POLL_LIMIT);
+  assert(!(test_rcc.CR & RCC_CR_HSEON));
+  setup();
+  test_rcc.PLLCFGR |= RCC_PLLCFGR_PLLSRC;
+  uint32_t cr = test_rcc.CR;
+  assert(ClockDiag_ProbeHse() == HSE_PROBE_PRECONDITION);
+  assert(test_rcc.CR == cr);
+  setup();
+  test_rcc.CR |= RCC_CR_HSEON;
+  cr = test_rcc.CR;
+  assert(ClockDiag_ProbeHse() == HSE_PROBE_PRECONDITION);
+  assert(test_rcc.CR == cr);
+  puts("Clock decode and HSE ready/timeout/wrap/stalled tick/precondition PASS");
 }
