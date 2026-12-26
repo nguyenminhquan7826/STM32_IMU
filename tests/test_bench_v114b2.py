@@ -18,7 +18,7 @@ def frame(body):
 
 
 class FakePort:
-    def __init__(self):
+    def __init__(self, discard_first=False, drop_all=False):
         self.t = 0
         self.seq = 0
         self.next_tel = .04
@@ -28,6 +28,8 @@ class FakePort:
         self.reply = []
         self.sent = []
         self.timed_out = False
+        self.discard_first = discard_first
+        self.drop_all = drop_all
 
     def monotonic(self):
         return self.t
@@ -53,6 +55,9 @@ class FakePort:
         assert data == frame(body)
         _, _, seq, verb, speed, angle = body.decode().split(",")
         assert float(speed) == 0
+        if self.drop_all or self.discard_first:
+            self.discard_first = False
+            return len(data)
         result = 0
         if verb == "ARM":
             self.armed = 1
@@ -90,9 +95,28 @@ class BenchTest(unittest.TestCase):
         self.assertFalse(port.armed)
         self.assertEqual(port.servo,75)
         self.assertEqual(bench.counts["ARM"],2)
-        self.assertEqual(bench.counts["STOP"],3)
+        self.assertEqual(bench.counts["STOP"],4)
         self.assertTrue(all(float(x.split(b",")[4]) == 0 for x in port.sent))
         self.assertTrue({65,75,85}.issubset({r["servo"] for r in bench.rows}))
+
+    def test_first_stop_discard_then_resync(self):
+        port = FakePort(discard_first=True)
+        bench = b.Bench(port,io.StringIO(),io.StringIO())
+        with patch.object(b.time,"monotonic",port.monotonic):
+            bench.synchronize()
+            bench.servo()
+        self.assertEqual(bench.initial_stop_timeouts,1)
+        self.assertEqual([d.split(b",")[3] for d in port.sent[:4]],
+                         [b"STOP",b"STOP",b"STOP",b"ARM"])
+
+    def test_no_arm_without_confirmed_stop(self):
+        port = FakePort(drop_all=True)
+        bench = b.Bench(port,io.StringIO(),io.StringIO())
+        with patch.object(b.time,"monotonic",port.monotonic):
+            bench.synchronize()
+            with self.assertRaises(b.AckTimeout):
+                bench.servo()
+        self.assertEqual([d.split(b",")[3] for d in port.sent], [b"STOP",b"STOP"])
 
     def test_stationary_no_writes(self):
         port = FakePort()

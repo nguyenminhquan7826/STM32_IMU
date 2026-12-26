@@ -70,6 +70,10 @@ def summarize(rows):
     return report
 
 
+class AckTimeout(RuntimeError):
+    pass
+
+
 class Bench:
     def __init__(self, port, raw, csvfile):
         self.port, self.raw, self.csvfile = port, raw, csvfile
@@ -82,6 +86,8 @@ class Bench:
         self.stage = "sync"
         self.acks = {}
         self.counts = Counter()
+        self.initial_stop_timeouts = 0
+        self.diag = []
 
     def log(self, direction, data):
         self.raw.write(json.dumps(dict(host_s=time.monotonic(), direction=direction,
@@ -108,6 +114,9 @@ class Bench:
                     continue
                 counts = Counter()
                 kind, f = checked_frame(line, counts)
+                if kind == "diag":
+                    self.diag.append(tuple(map(int, f[2:])))
+                    continue
                 if kind != "tel":
                     if self.locked and (counts["crc_errors"] or counts["malformed_packets"]):
                         raise RuntimeError("TEL CRC/layout error after sync")
@@ -152,7 +161,9 @@ class Bench:
         while self.seq not in self.acks and time.monotonic() < deadline:
             self.pump(.015)
         a = self.acks.pop(self.seq, None)
-        if a is None or a[1:3] != (armed, result):
+        if a is None:
+            raise AckTimeout(f"missing {verb} ACK seq={self.seq}")
+        if a[1:3] != (armed, result):
             raise RuntimeError(f"unexpected {verb} ACK: {a}")
         self.counts[verb] += 1
 
@@ -174,8 +185,19 @@ class Bench:
             raise RuntimeError("center not confirmed in telemetry")
 
     def servo(self):
+        # Firmware intentionally discards the first complete line after RX recovery.
+        # A missing initial STOP ACK can be retried while disarmed. Never retry
+        # ARM/RUN, or a STOP after ARM; every post-sync ACK remains mandatory.
         self.stage = "stop_initial"
+        try:
+            self.command("STOP", 75, 0)
+        except AckTimeout:
+            self.initial_stop_timeouts += 1
+            self.stage = "stop_resync"
+            self.command("STOP", 75, 0)
+        self.stage = "stop_confirm"
         self.command("STOP", 75, 0)
+        self.center()
         self.stage = "arm"
         self.command("ARM", 75, 1)
         for a in (75, 65, 85):
@@ -236,12 +258,35 @@ def main():
                     if len(stationary) < a.seconds * 24:
                         raise RuntimeError("insufficient telemetry")
                 else:
+                    if not b.diag or b.diag[-1][8] != 1:
+                        raise RuntimeError("no ready UARTDIAG before ARM")
+                    first = b.diag[-1]
                     b.servo()
                     report["ack_counts"] = dict(b.counts)
                     report["samples"] = len(b.rows)
+                    report["initial_stop_timeouts"] = b.initial_stop_timeouts
+                    # Disarmed diagnostic telemetry arrives once per second.
+                    b.stage = "final_diag"
+                    n_diag = len(b.diag)
+                    b.pump(1.2)
+                    if len(b.diag) > n_diag:
+                        last = b.diag[-1]
+                        # UARTDIAG fields after timestamp: rx bytes, lines,
+                        # errors, last_error, rearm_fail, recovery, overflow,
+                        # ready, parse, queued, tx, drops, stop_generation.
+                        indices = dict(rx_errors=3, rearm_fail=5, rx_recovery=6,
+                                       rx_overflow=7, tx_drops=12)
+                        report["uartdiag_delta"] = {
+                            k: (last[i]-first[i]) & 0xffffffff
+                            for k,i in indices.items()}
+                        if any(report["uartdiag_delta"].values()) or last[8] != 1:
+                            raise RuntimeError("UART fault/drop during bench or RX not ready")
+                    else:
+                        raise RuntimeError("missing UARTDIAG before/after bench")
                 report["status"] = "PASS"
             finally:
                 if a.mode == "servo":
+                    report["initial_stop_timeouts"] = b.initial_stop_timeouts
                     b.emergency_stop()
     except (Exception, KeyboardInterrupt) as e:
         report.update(status="FAIL", error=str(e) or type(e).__name__)
